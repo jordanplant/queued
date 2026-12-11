@@ -125,6 +125,32 @@ export async function fetchLiveWaitTimes(entityId: string): Promise<LiveAttracti
     })
 }
 
+export type RideLive = {
+  status: LiveAttraction['status']
+  waitTime: number | null
+}
+
+/**
+ * Live status and standby wait for a single ride.
+ * Much smaller than fetching the whole park: used by the queue timer.
+ */
+export async function fetchRideLive(rideId: string): Promise<RideLive | null> {
+  const response = await fetch(`${BASE_URL}/entity/${rideId}/live`)
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch live data for ${rideId}`)
+  }
+
+  const data = await response.json()
+  const item = data.liveData?.find((x: any) => x.id === rideId)
+  if (!item) return null
+
+  return {
+    status: item.status,
+    waitTime: item.queue?.STANDBY?.waitTime ?? null,
+  }
+}
+
 export async function fetchLiveShows(entityId: string): Promise<LiveShow[]> {
   const response = await fetch(`${BASE_URL}/entity/${entityId}/live`)
 

@@ -11,6 +11,7 @@ export const QUEUE_OVER = "#FF4D4D"; // same red as the un-favourite action
 export function useQueueTimer(
   startedAt: string | null,
   postedWait: number | null,
+  nudgeAt: number | null = null,
 ) {
   const [now, setNow] = useState(() => Date.now());
 
@@ -25,11 +26,13 @@ export function useQueueTimer(
     ? Math.max(0, now - new Date(startedAt).getTime())
     : 0;
   const progress = postedWait ? elapsedMs / (postedWait * 60_000) : 0;
+  const isDue = nudgeAt !== null && now >= nudgeAt;
+  const elapsedMinutes = Math.floor(elapsedMs / 60_000);
 
-  return { elapsedMs, progress };
+  return { elapsedMs, elapsedMinutes, progress, isDue };
 }
 
-/** Park colour under 80% of the posted wait, yellow from 80%, red once over. */
+/** Accent under 80% of the posted wait, yellow from 80%, red once over. */
 export function queueStatusColor(progress: number, baseColor: string): string {
   if (progress >= 1) return QUEUE_OVER;
   if (progress >= 0.8) return QUEUE_WARNING;

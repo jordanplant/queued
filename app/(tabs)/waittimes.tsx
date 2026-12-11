@@ -188,7 +188,10 @@ export default function WaitTimes() {
     const favourited = isFavourite(item.id);
     const inThisQueue = activeQueue?.rideId === item.id;
     const canJoin =
-      item.status === "OPERATING" && item.waitTime !== null && !activeQueue;
+      item.status === "OPERATING" &&
+      item.waitTime !== null &&
+      item.waitTime > 0 &&
+      !activeQueue;
 
     const actions: SwipeAction[] = [
       {
@@ -245,7 +248,7 @@ export default function WaitTimes() {
             </Text>
           </View>
           {item.status === "OPERATING" ? (
-            item.waitTime !== null ? (
+            item.waitTime !== null && item.waitTime > 0 ? (
               <Text
                 style={{ color: selectedPark?.color ?? theme.accent }}
                 className="font-bold text-base"

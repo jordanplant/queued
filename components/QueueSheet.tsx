@@ -1,15 +1,17 @@
 import Colors from "@/constants/Colors";
 import { PARKS } from "@/constants/parks";
+import { useAuth } from "@/context/AuthContext";
 import { useQueue } from "@/context/QueueContext";
 import {
   QUEUE_OVER,
+  QUEUE_WARNING,
   formatElapsed,
   queueStatusColor,
   useQueueTimer,
 } from "@/hooks/useQueueTimer";
 import { haptic } from "@/lib/haptics";
+import { formatClockTime } from "@/lib/utils";
 import { QueueLog, getElapsedMinutes } from "@/services/queueLogs";
-import { fetchLiveWaitTimes } from "@/services/waitTimes";
 import { Ionicons } from "@expo/vector-icons";
 import { useColorScheme } from "nativewind";
 import { useState } from "react";
@@ -22,62 +24,61 @@ import {
   View,
 } from "react-native";
 
-type Props = {
-  visible: boolean;
-  onClose: () => void;
-};
-
-/**
- * Looks up the ride's posted wait right now, for postedWaitAtEnd.
- * Returns null on any failure: boarding must never fail just because
- * the wait times API is slow or down.
- */
-async function fetchCurrentPostedWait(
-  entityId: string | undefined,
-  rideId: string,
-): Promise<number | null> {
-  if (!entityId) return null;
-  try {
-    const rides = await fetchLiveWaitTimes(entityId);
-    return rides.find((r) => r.id === rideId)?.waitTime ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export default function QueueSheet({ visible, onClose }: Props) {
-  const { activeQueue, boardQueue, leaveQueue } = useQueue();
+export default function QueueSheet() {
+  const { user } = useAuth();
+  const {
+    activeQueue,
+    rideStatus,
+    nudgeAt,
+    sheetOpen,
+    closeSheet,
+    boardQueue,
+    leaveQueue,
+    snooze,
+  } = useQueue();
   const { colorScheme } = useColorScheme();
   const theme = colorScheme === "dark" ? Colors.dark : Colors.light;
 
   const [finished, setFinished] = useState<QueueLog | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const { elapsedMs, progress } = useQueueTimer(
+  const { elapsedMs, elapsedMinutes, progress, isDue } = useQueueTimer(
     activeQueue?.startedAt ?? null,
     activeQueue?.postedWaitAtStart ?? null,
+    nudgeAt,
   );
 
   // While running we show the live timer; after Boarded, the saved result.
   const log = finished ?? activeQueue;
   const park = log ? PARKS.find((p) => p.id === log.parkId) : undefined;
   const parkColor = park?.color ?? theme.accent;
-  const statusColor = queueStatusColor(progress, parkColor);
+  const posted = log?.postedWaitAtStart ?? null;
+
+  const isDown = rideStatus !== null && rideStatus !== "OPERATING";
+  const timeColor = isDown
+    ? QUEUE_WARNING
+    : queueStatusColor(progress, theme.accent);
+
+  const joinedAt = (() => {
+    if (!log) return "";
+    const d = new Date(log.startedAt);
+    return formatClockTime(
+      d.getHours(),
+      d.getMinutes(),
+      user?.prefs?.clockFormat ?? "24hr",
+    );
+  })();
 
   const handleClose = () => {
     setFinished(null);
-    onClose();
+    closeSheet();
   };
 
   const handleBoarded = async () => {
     if (!activeQueue || saving) return;
     setSaving(true);
     try {
-      const postedNow = await fetchCurrentPostedWait(
-        park?.entityId,
-        activeQueue.rideId,
-      );
-      const done = await boardQueue(postedNow);
+      const done = await boardQueue();
       if (done) {
         haptic();
         setFinished(done);
@@ -90,6 +91,11 @@ export default function QueueSheet({ visible, onClose }: Props) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleStillWaiting = () => {
+    snooze();
+    handleClose();
   };
 
   const handleLeave = () => {
@@ -115,9 +121,31 @@ export default function QueueSheet({ visible, onClose }: Props) {
     ]);
   };
 
+  // --- Copy for each running state. Down beats due. ---
+  const heading = !log
+    ? ""
+    : isDown
+      ? `${log.rideName} is ${rideStatus === "CLOSED" ? "closed" : "down"}`
+      : isDue
+        ? `Still in the queue for ${log.rideName}?`
+        : log.rideName;
+
+  const subheading = isDown
+    ? `You joined ${elapsedMinutes} min ago. Your timer's still running.`
+    : isDue && posted !== null
+      ? `You joined ${elapsedMinutes} min ago, when the posted wait was ${posted} min.`
+      : null;
+
+  const footnote =
+    posted === null
+      ? `No posted wait when you joined at ${joinedAt}`
+      : progress >= 1
+        ? `You've passed the ${posted} min wait posted when you joined`
+        : `${posted} min wait posted when you joined at ${joinedAt}`;
+
   return (
     <Modal
-      visible={visible}
+      visible={sheetOpen}
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
@@ -143,11 +171,7 @@ export default function QueueSheet({ visible, onClose }: Props) {
               </Text>
               <View className="flex-row gap-3 mt-8">
                 <Stat
-                  label="You waited"
-                  value={`${getElapsedMinutes(finished)} min`}
-                />
-                <Stat
-                  label="Posted at start"
+                  label="Posted wait when you joined"
                   value={
                     finished.postedWaitAtStart !== null
                       ? `${finished.postedWaitAtStart} min`
@@ -155,12 +179,8 @@ export default function QueueSheet({ visible, onClose }: Props) {
                   }
                 />
                 <Stat
-                  label="Posted now"
-                  value={
-                    finished.postedWaitAtEnd !== null
-                      ? `${finished.postedWaitAtEnd} min`
-                      : "–"
-                  }
+                  label="You waited"
+                  value={`${getElapsedMinutes(finished)} min`}
                 />
               </View>
             </View>
@@ -173,7 +193,7 @@ export default function QueueSheet({ visible, onClose }: Props) {
             </TouchableOpacity>
           </>
         ) : (
-          // --- Running: live timer ---
+          // --- Running: live timer (normal / still queuing? / ride down) ---
           <>
             <View className="flex-1">
               <View className="flex-row items-center gap-2 mb-2">
@@ -185,13 +205,16 @@ export default function QueueSheet({ visible, onClose }: Props) {
                   {park?.name ?? ""}
                 </Text>
               </View>
-              <Text className="text-text text-2xl font-bold mb-12">
-                {log.rideName}
-              </Text>
+              <Text className="text-text text-2xl font-bold">{heading}</Text>
+              {subheading && (
+                <Text className="text-textSecondary text-sm mt-2">
+                  {subheading}
+                </Text>
+              )}
 
               <Text
-                style={{ color: statusColor, fontVariant: ["tabular-nums"] }}
-                className="text-6xl font-bold text-center mb-6"
+                style={{ color: timeColor, fontVariant: ["tabular-nums"] }}
+                className="text-6xl font-bold text-center mt-12 mb-6"
               >
                 {formatElapsed(elapsedMs)}
               </Text>
@@ -202,59 +225,118 @@ export default function QueueSheet({ visible, onClose }: Props) {
                 <View
                   style={{
                     width: `${Math.min(progress, 1) * 100}%`,
-                    backgroundColor: statusColor,
+                    backgroundColor: timeColor,
                   }}
                   className="h-2"
                 />
               </View>
               <Text className="text-textSecondary text-sm text-center mt-3">
-                {log.postedWaitAtStart !== null
-                  ? `Posted ${log.postedWaitAtStart} min when you joined`
-                  : "No posted wait when you joined"}
+                {footnote}
               </Text>
-              {progress >= 1 && (
-                <Text
-                  style={{ color: QUEUE_OVER }}
-                  className="text-sm text-center mt-1"
-                >
-                  Over the posted wait
-                </Text>
-              )}
             </View>
 
-            <TouchableOpacity
-              disabled={saving}
-              onPress={handleBoarded}
-              style={{
-                backgroundColor: theme.accent,
-                opacity: saving ? 0.6 : 1,
-              }}
-              className="rounded-xl py-4 items-center mb-3"
-            >
-              {saving ? (
-                <ActivityIndicator color={theme.background} />
-              ) : (
-                <Text
-                  style={{ color: theme.background }}
-                  className="font-bold text-base"
-                >
-                  Boarded
-                </Text>
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
-              disabled={saving}
-              onPress={handleLeave}
-              className="py-3 items-center"
-            >
-              <Text style={{ color: QUEUE_OVER }} className="text-sm">
-                Left queue
-              </Text>
-            </TouchableOpacity>
+            {isDown ? (
+              <>
+                <PrimaryButton
+                  label="Keep waiting"
+                  onPress={handleClose}
+                  disabled={saving}
+                  theme={theme}
+                />
+                <SecondaryButton
+                  label="Left queue"
+                  onPress={handleLeave}
+                  disabled={saving}
+                />
+              </>
+            ) : (
+              <>
+                <PrimaryButton
+                  label="Boarded"
+                  onPress={handleBoarded}
+                  disabled={saving}
+                  loading={saving}
+                  theme={theme}
+                />
+                {isDue && (
+                  <TouchableOpacity
+                    disabled={saving}
+                    onPress={handleStillWaiting}
+                    style={{ backgroundColor: theme.surface }}
+                    className="rounded-xl py-4 items-center mb-3"
+                  >
+                    <Text className="text-text font-semibold text-base">
+                      Still waiting
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <SecondaryButton
+                  label="Left queue"
+                  onPress={handleLeave}
+                  disabled={saving}
+                />
+              </>
+            )}
           </>
         )}
       </View>
     </Modal>
+  );
+}
+
+function PrimaryButton({
+  label,
+  onPress,
+  disabled,
+  loading,
+  theme,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  theme: typeof Colors.dark;
+}) {
+  return (
+    <TouchableOpacity
+      disabled={disabled}
+      onPress={onPress}
+      style={{ backgroundColor: theme.accent, opacity: disabled ? 0.6 : 1 }}
+      className="rounded-xl py-4 items-center mb-3"
+    >
+      {loading ? (
+        <ActivityIndicator color={theme.background} />
+      ) : (
+        <Text
+          style={{ color: theme.background }}
+          className="font-bold text-base"
+        >
+          {label}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+function SecondaryButton({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      disabled={disabled}
+      onPress={onPress}
+      className="py-3 items-center"
+    >
+      <Text style={{ color: QUEUE_OVER }} className="text-sm">
+        {label}
+      </Text>
+    </TouchableOpacity>
   );
 }
 

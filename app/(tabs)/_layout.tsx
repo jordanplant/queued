@@ -3,10 +3,11 @@ import QueueSheet from "@/components/QueueSheet";
 import { useColorScheme } from "@/components/useColorScheme";
 import Colors from "@/constants/Colors";
 import { useAuth } from "@/context/AuthContext";
+import { useQueue } from "@/context/QueueContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Redirect, Tabs } from "expo-router";
 import { BottomTabBar } from "expo-router/tabs";
-import React, { useState } from "react";
+import React from "react";
 import { ActivityIndicator, ColorValue, View } from "react-native";
 
 function TabBarIcon(props: {
@@ -19,7 +20,7 @@ function TabBarIcon(props: {
 export default function TabLayout() {
   const { user, loading } = useAuth();
   const colorScheme = useColorScheme();
-  const [queueSheetOpen, setQueueSheetOpen] = useState(false);
+  const { openSheet } = useQueue();
 
   if (loading) {
     return (
@@ -49,12 +50,9 @@ export default function TabLayout() {
                 : Colors.light.background,
           }}
         >
-          <QueuePill onPress={() => setQueueSheetOpen(true)} />
+          <QueuePill onPress={openSheet} />
           <BottomTabBar {...props} />
-          <QueueSheet
-            visible={queueSheetOpen}
-            onClose={() => setQueueSheetOpen(false)}
-          />
+          <QueueSheet />
         </View>
       )}
       screenOptions={{
