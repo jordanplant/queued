@@ -1,5 +1,6 @@
 import AppSplashScreen from "@/components/AppSplashScreen";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { QueueProvider } from "@/context/QueueContext";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFonts } from "expo-font";
 import { Slot } from "expo-router";
@@ -46,7 +47,9 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>
-        <RootLayoutInner />
+        <QueueProvider>
+          <RootLayoutInner />
+        </QueueProvider>
       </AuthProvider>
     </GestureHandlerRootView>
   );

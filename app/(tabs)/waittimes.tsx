@@ -1,7 +1,8 @@
-import SwipeableRow from "@/components/SwipeableRow";
+import SwipeableRow, { SwipeAction } from "@/components/SwipeableRow";
 import Colors from "@/constants/Colors";
 import { PARKS } from "@/constants/parks";
 import { useAuth } from "@/context/AuthContext";
+import { useQueue } from "@/context/QueueContext";
 import { useFavourites } from "@/hooks/useFavourites";
 import { haptic } from "@/lib/haptics";
 import { formatClockTime } from "@/lib/utils";
@@ -20,6 +21,7 @@ import { useColorScheme } from "nativewind";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Modal,
   RefreshControl,
@@ -56,6 +58,26 @@ export default function WaitTimes() {
     user?.$id,
     selectedPark?.id,
   );
+
+  const { activeQueue, joinQueue } = useQueue();
+
+  const handleJoinQueue = async (item: LiveAttraction) => {
+    if (!selectedPark) return;
+    haptic();
+    try {
+      await joinQueue({
+        parkId: selectedPark.id,
+        rideId: item.id,
+        rideName: item.name,
+        postedWaitAtStart: item.waitTime,
+      });
+    } catch (e) {
+      Alert.alert(
+        "Couldn't start timer",
+        e instanceof Error ? e.message : "Check your connection and try again.",
+      );
+    }
+  };
 
   const { colorScheme } = useColorScheme();
   const theme = colorScheme === "dark" ? Colors.dark : Colors.light;
@@ -164,23 +186,34 @@ export default function WaitTimes() {
 
   const renderAttraction = ({ item }: { item: LiveAttraction }) => {
     const favourited = isFavourite(item.id);
+    const inThisQueue = activeQueue?.rideId === item.id;
+    const canJoin =
+      item.status === "OPERATING" && item.waitTime !== null && !activeQueue;
+
+    const actions: SwipeAction[] = [
+      {
+        icon: favourited ? "heart-dislike" : "heart",
+        color: favourited
+          ? "#FF4D4D20"
+          : `${selectedPark?.color ?? theme.accent}20`,
+        textColor: favourited
+          ? "#FF4D4D"
+          : (selectedPark?.color ?? theme.accent),
+        onPress: () => toggleFavourite(item.id, "ATTRACTION", item.name),
+      },
+    ];
+
+    if (canJoin) {
+      actions.push({
+        icon: "timer",
+        color: `${selectedPark?.color ?? theme.accent}20`,
+        textColor: selectedPark?.color ?? theme.accent,
+        onPress: () => handleJoinQueue(item),
+      });
+    }
+
     return (
-      <SwipeableRow
-        key={item.id}
-        marginBottom={8}
-        actions={[
-          {
-            icon: favourited ? "heart-dislike" : "heart",
-            color: favourited
-              ? "#FF4D4D20"
-              : `${selectedPark?.color ?? theme.accent}20`,
-            textColor: favourited
-              ? "#FF4D4D"
-              : (selectedPark?.color ?? theme.accent),
-            onPress: () => toggleFavourite(item.id, "ATTRACTION", item.name),
-          },
-        ]}
-      >
+      <SwipeableRow key={item.id} marginBottom={8} actions={actions}>
         <TouchableOpacity
           activeOpacity={1}
           onLongPress={() => {
@@ -194,6 +227,14 @@ export default function WaitTimes() {
             {favourited && (
               <Ionicons
                 name="heart"
+                size={12}
+                color={selectedPark?.color ?? theme.accent}
+                style={{ marginRight: 6 }}
+              />
+            )}
+            {inThisQueue && (
+              <Ionicons
+                name="timer"
                 size={12}
                 color={selectedPark?.color ?? theme.accent}
                 style={{ marginRight: 6 }}
