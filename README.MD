@@ -8,6 +8,28 @@ A personal React Native app for planning and tracking theme park trips. Built fo
 
 ## Changelog
 
+### v0.6
+
+- Queue timer: swipe an open ride in Wait Times to start timing your queue, one ride at a time
+- Timer pill shown across all tabs, with elapsed time and progress against the wait posted when you joined
+- Queue timer sheet: mark as boarded to compare your actual wait with the posted one, or leave the queue to discard the timer
+- "Still queuing?" lock-screen notification once the posted wait has passed, with a "Still waiting" option that asks again in 10 minutes
+- Queue timer warns you if the ride goes down or closes while you wait
+- Queue logs stored in Appwrite, so a running timer survives an app restart. Forgotten timers are discarded automatically
+- Snack search now uses [Coaster Cuisine](https://github.com/jordanplant/coaster-cuisine-data) menu data for the current trip's resorts: trip parks load first, then hotels and other places in the background
+- Menus cached on device, so saved copies still work offline
+- Search results grouped into one entry per snack, with location count and price range, instead of one row per restaurant
+- "Where to get it" sheet: every place selling a snack, grouped by park with trip parks first, with prices and allergy-friendly options
+- Snack locations open in Apple Maps or Google Maps. iPhone asks the first time, and the choice can be changed in Settings
+- Park picker added to the add/edit snack form, which also sets the snack's resort and currency
+- Park filter now matches on park ID, and includes snacks the menus list at that park
+- Prices shown in the park's local currency
+- Saved snack fields renamed to match the new Appwrite schema
+- Login clears any leftover session before signing in
+- Login and register support password autofill, Next/Go keyboard keys, and tap outside to close the keyboard
+- Fixed search text clipping on iOS, and swipe buttons showing through snack rows when pressed
+- Upgraded to Expo SDK 58 (React Native 0.88, Reanimated 4.7)
+
 ### v0.5.3
 
 - Quick date presets (+7 / +10 / +14 nights) when creating a trip — requires Start Date first, manual entry still available
@@ -103,14 +125,16 @@ A personal React Native app for planning and tracking theme park trips. Built fo
 - [x] Favourites — swipe or long press, stored in Appwrite
 - [x] Browsing mode — browse any park without a trip
 - [x] Park colours — UI elements themed to the selected park
+- [x] Queue timer — time your wait against the posted time, with a lock-screen reminder
 - [x] Snack tracker — search, add, edit, complete, rate
+- [x] Snack locations — where to get each snack, with maps links
+- [x] Snack filter by trip parks
 - [x] Itinerary day planner — timeline with park blocks and events
 - [x] Shared trip context — all tabs read from a single current trip
 - [x] Trip switcher — switch active trip from the Today tab
 - [x] Profile — avatar, stats, achievements, settings
-- [x] Settings screen — clock format, temperature, date format
+- [x] Settings screen — clock format, temperature, date format, maps app
 - [ ] Weather widget
-- [ ] Snack filter by trip parks (pending menu data resortId fix)
 - [ ] Achievements wired to real unlock conditions
 - [ ] Trip stats wired to real data
 - [ ] Push notifications for ride wait times
@@ -153,28 +177,38 @@ lib/
 ├── appwrite.ts # Appwrite client
 ├── auth.ts # Auth functions
 ├── haptics.ts # Haptic feedback wrapper
-└── utils.ts # Shared helpers (toDateOnly, formatTripDate, formatDateRange)
+├── notifications.ts # Queue timer local notifications
+├── maps.ts # Opens locations in Apple or Google Maps
+└── utils.ts # Shared helpers (toDateOnly, formatTripDate, formatDateRange, formatPrice)
 
 services/
 ├── trips.ts # Trip CRUD
 ├── waitTimes.ts # Live wait times, shows, character meets
 ├── favourites.ts # Favourites CRUD
+├── queueLogs.ts # Queue timer CRUD
 ├── snacks.ts # Snack CRUD
+├── menus.ts # Menu data download, caching and grouping
 ├── itinerary.ts # Itinerary CRUD
 └── weather.ts # Weather fetch
 
 hooks/
 ├── useFavourites.ts # Favourite toggle with optimistic updates
 ├── useSnacks.ts # Snack state and actions
+├── useMenus.ts # Menu loading for the current trip
+├── useQueueTimer.ts # Live elapsed time and status colours
 └── useItinerary.ts # Itinerary state, conflict detection, batched updates
 
 components/
 ├── SwipeableRow.tsx # Reusable swipe action component
+├── QueuePill.tsx # Running queue timer pill
+├── QueueSheet.tsx # Queue timer sheet
+├── SnackSheet.tsx # "Where to get it" sheet
 ├── AchievementGrid.tsx # Achievements grid and modal
 └── today/ # Today tab subcomponents
 
 context/
-└── AuthContext.tsx # Global auth + current trip state
+├── AuthContext.tsx # Global auth + current trip state
+└── QueueContext.tsx # Active queue timer state
 
 constants/
 ├── parks.ts # All parks data + colours
