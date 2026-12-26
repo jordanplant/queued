@@ -29,18 +29,21 @@ export function useSnacks() {
     }
   }
 
-  const addSnack = async (item: {
-    itemTitle: string
-    itemPrice: number | null
-    restaurantName: string | null
-    restaurantLocation: string | null
-    subLocation: string | null
-    itemDescription: string | null
+  const addSnack = async (details: {
+    menuItemId: string | null
+    item: string
+    restaurant: string | null
+    location: string | null
+    parkId: string | null
+    resortId: string | null
+    description: string | null
+    price: number | null
+    currency: string | null
   }) => {
     if (!user) return
 
     const newSnack: Omit<Snack, '$id' | '$createdAt'> = {
-      ...item,
+      ...details,
       userId: user.$id,
       completed: false,
       rating: null,
@@ -61,10 +64,10 @@ export function useSnacks() {
   }
 
   const updateSnackDetails = async (id: string, data: {
-    itemTitle: string
-    itemPrice: number | null
-    restaurantName: string | null
-    restaurantLocation: string | null
+    item: string
+    price: number | null
+    restaurant: string | null
+    location: string | null
   }) => {
     setSnacks(prev => prev.map(s => s.$id === id ? { ...s, ...data } : s))
   

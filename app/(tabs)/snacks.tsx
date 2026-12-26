@@ -87,7 +87,7 @@ export default function Snacks() {
   useEffect(() => {
     const parks = [
       ...new Set(
-        snacks.map((s) => s.restaurantLocation).filter((p): p is string => !!p),
+        snacks.map((s) => s.location).filter((p): p is string => !!p),
       ),
     ].sort();
     setAvailableParks(parks);
@@ -124,10 +124,10 @@ export default function Snacks() {
 
   const openEditModal = (snack: Snack) => {
     setEditingSnack(snack);
-    setModalTitle(snack.itemTitle);
-    setModalPrice(snack.itemPrice?.toString() ?? "");
-    setModalRestaurant(snack.restaurantName ?? "");
-    setModalLocation(snack.restaurantLocation ?? "");
+    setModalTitle(snack.item);
+    setModalPrice(snack.price?.toString() ?? "");
+    setModalRestaurant(snack.restaurant ?? "");
+    setModalLocation(snack.location ?? "");
     setSnackModalVisible(true);
   };
 
@@ -140,19 +140,22 @@ export default function Snacks() {
     if (!modalTitle.trim()) return;
     if (editingSnack) {
       await updateSnackDetails(editingSnack.$id, {
-        itemTitle: modalTitle.trim(),
-        itemPrice: modalPrice ? parseFloat(modalPrice) : null,
-        restaurantName: modalRestaurant.trim() || null,
-        restaurantLocation: modalLocation.trim() || null,
+        item: modalTitle.trim(),
+        price: modalPrice ? parseFloat(modalPrice) : null,
+        restaurant: modalRestaurant.trim() || null,
+        location: modalLocation.trim() || null,
       });
     } else {
       await addSnack({
-        itemTitle: modalTitle.trim(),
-        itemPrice: modalPrice ? parseFloat(modalPrice) : null,
-        restaurantName: modalRestaurant.trim() || null,
-        restaurantLocation: modalLocation.trim() || null,
-        subLocation: null,
-        itemDescription: null,
+        menuItemId: null,
+        item: modalTitle.trim(),
+        restaurant: modalRestaurant.trim() || null,
+        location: modalLocation.trim() || null,
+        parkId: null,
+        resortId: null,
+        description: null,
+        price: modalPrice ? parseFloat(modalPrice) : null,
+        currency: null,
       });
     }
     closeSnackModal();
@@ -161,12 +164,16 @@ export default function Snacks() {
   // ── Search actions ─────────────────────────────────────────
   const onSelectItem = (item: MenuItem) => {
     addSnack({
-      itemTitle: item.itemTitle,
-      itemPrice: item.itemPrice,
-      restaurantName: item.restaurantName,
-      restaurantLocation: item.restaurantLocation,
-      subLocation: item.subLocation,
-      itemDescription: item.itemDescription,
+      // The current menu data has no ids or currency
+      menuItemId: null,
+      item: item.itemTitle,
+      restaurant: item.restaurantName,
+      location: item.restaurantLocation,
+      parkId: null,
+      resortId: null,
+      description: item.itemDescription,
+      price: item.itemPrice,
+      currency: null,
     });
     setSearchTerm("");
     setDropdownOpen(false);
@@ -202,8 +209,8 @@ export default function Snacks() {
     selectedParks.length > 0
       ? snacks.filter(
           (s) =>
-            s.restaurantLocation &&
-            selectedParks.includes(s.restaurantLocation),
+            s.location &&
+            selectedParks.includes(s.location),
         )
       : snacks;
 
@@ -304,7 +311,7 @@ export default function Snacks() {
               style={{ opacity: item.completed ? 0.5 : 1 }}
               numberOfLines={1}
             >
-              {item.itemTitle}
+              {item.item}
             </Text>
             <Text
               className="text-textSecondary text-xs"
@@ -312,9 +319,9 @@ export default function Snacks() {
               numberOfLines={1}
             >
               {[
-                item.itemPrice ? `$${item.itemPrice.toFixed(2)}` : null,
-                item.restaurantName,
-                item.restaurantLocation,
+                item.price ? `$${item.price.toFixed(2)}` : null,
+                item.restaurant,
+                item.location,
               ]
                 .filter(Boolean)
                 .join(" · ")}

@@ -7,12 +7,15 @@ const SNACKS_ID = process.env.EXPO_PUBLIC_APPWRITE_SNACKS_COLLECTION_ID!
 export type Snack = {
   $id: string
   userId: string
-  itemTitle: string
-  itemPrice: number | null
-  restaurantName: string | null
-  restaurantLocation: string | null  // park
-  subLocation: string | null         // land
-  itemDescription: string | null
+  menuItemId: string | null
+  item: string
+  restaurant: string | null
+  location: string | null            // park, hotel or area name
+  parkId: string | null
+  resortId: string | null
+  description: string | null
+  price: number | null
+  currency: string | null
   completed: boolean
   rating: number | null              // 1-5
   completedAt: string | null         // ISO date string
