@@ -1,5 +1,7 @@
+import SnackSheet from "@/components/SnackSheet";
 import SwipeableRow from "@/components/SwipeableRow";
 import Colors from "@/constants/Colors";
+import { PARKS } from "@/constants/parks";
 import { useAuth } from "@/context/AuthContext";
 import { useMenus } from "@/hooks/useMenus";
 import { useSnacks } from "@/hooks/useSnacks";
@@ -9,7 +11,7 @@ import { Snack } from "@/services/snacks";
 
 import { Ionicons } from "@expo/vector-icons";
 import { useColorScheme } from "nativewind";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -58,9 +60,7 @@ export default function Snacks() {
 
   // Filter
   const [filterModalVisible, setFilterModalVisible] = useState(false);
-  const [selectedParks, setSelectedParks] = useState<string[]>([]);
-  const [availableParks, setAvailableParks] = useState<string[]>([]);
-  const [tripParkNames, setTripParkNames] = useState<string[]>([]);
+  const [selectedParks, setSelectedParks] = useState<string[]>([]); // park ids
 
   // Add / Edit modal
   const [snackModalVisible, setSnackModalVisible] = useState(false);
@@ -69,25 +69,27 @@ export default function Snacks() {
   const [modalPrice, setModalPrice] = useState("");
   const [modalRestaurant, setModalRestaurant] = useState("");
   const [modalLocation, setModalLocation] = useState("");
+  const [modalParkId, setModalParkId] = useState<string | null>(null);
+
+  // "Where to get it" sheet: opened from a saved snack or a search result
+  const [sheet, setSheet] = useState<
+    { from: "saved"; snack: Snack } | { from: "search"; option: SnackOption } | null
+  >(null);
+
+  // Menu snacks by key, so a saved snack can find where it's sold
+  const menuByKey = useMemo(
+    () => new Map(menuSnacks.map((s) => [s.key, s])),
+    [menuSnacks],
+  );
+  const savedKeys = useMemo(
+    () => new Set(snacks.map((s) => itemKey(s.item))),
+    [snacks],
+  );
 
   // Rating
   const [ratingSnackId, setRatingSnackId] = useState<string | null>(null);
   const [pendingRating, setPendingRating] = useState(0);
 
-  // Load trip parks for filter suggestions
-  useEffect(() => {
-    if (!currentTrip?.parks?.length) return;
-    setTripParkNames(currentTrip.parks);
-  }, [currentTrip]);
-  // Build available parks from snack list
-  useEffect(() => {
-    const parks = [
-      ...new Set(
-        snacks.map((s) => s.location).filter((p): p is string => !!p),
-      ),
-    ].sort();
-    setAvailableParks(parks);
-  }, [snacks]);
 
   // Search logic
   useEffect(() => {
@@ -127,6 +129,8 @@ export default function Snacks() {
     setModalPrice("");
     setModalRestaurant("");
     setModalLocation("");
+    // Default to the trip's park if it only has one
+    setModalParkId(tripParkIds.length === 1 ? tripParkIds[0] : null);
     setSnackModalVisible(true);
   };
 
@@ -136,6 +140,7 @@ export default function Snacks() {
     setModalPrice(snack.price?.toString() ?? "");
     setModalRestaurant(snack.restaurant ?? "");
     setModalLocation(snack.location ?? "");
+    setModalParkId(snack.parkId);
     setSnackModalVisible(true);
   };
 
@@ -146,12 +151,20 @@ export default function Snacks() {
 
   const onModalSubmit = async () => {
     if (!modalTitle.trim()) return;
+    // The chosen park sets the resort and currency, e.g. EUR for Paris
+    const park = PARKS.find((p) => p.id === modalParkId);
+    const parkFields = {
+      parkId: park?.id ?? null,
+      resortId: park?.resortKey ?? null,
+      currency: park?.currency ?? null,
+    };
     if (editingSnack) {
       await updateSnackDetails(editingSnack.$id, {
         item: modalTitle.trim(),
         price: modalPrice ? parseFloat(modalPrice) : null,
         restaurant: modalRestaurant.trim() || null,
         location: modalLocation.trim() || null,
+        ...parkFields,
       });
     } else {
       await addSnack({
@@ -159,11 +172,9 @@ export default function Snacks() {
         item: modalTitle.trim(),
         restaurant: modalRestaurant.trim() || null,
         location: modalLocation.trim() || null,
-        parkId: null,
-        resortId: null,
         description: null,
         price: modalPrice ? parseFloat(modalPrice) : null,
-        currency: null,
+        ...parkFields,
       });
     }
     closeSnackModal();
@@ -219,21 +230,49 @@ export default function Snacks() {
   };
 
   // ── Derived data ───────────────────────────────────────────
+  // A snack shows for a park if it was saved with that park, or if the menus
+  // say it's sold there (a saved snack is the item wherever it's sold)
+  const soldIn = (s: Snack) => [
+    ...(s.parkId ? [s.parkId] : []),
+    ...(menuByKey.get(itemKey(s.item))?.parkIds ?? []),
+  ];
   const filteredSnacks =
     selectedParks.length > 0
-      ? snacks.filter(
-          (s) =>
-            s.location &&
-            selectedParks.includes(s.location),
-        )
+      ? snacks.filter((s) => soldIn(s).some((id) => selectedParks.includes(id)))
       : snacks;
+
+  // Parks offered in the filter: this trip's, then any others in your list
+  const parkName = (id: string) => PARKS.find((p) => p.id === id)?.name ?? id;
+  const listParkIds = [
+    ...new Set(snacks.map((s) => s.parkId).filter((id): id is string => !!id)),
+  ].filter((id) => !tripParkIds.includes(id));
+  const selectedLabel =
+    selectedParks.length === 1
+      ? parkName(selectedParks[0])
+      : `${selectedParks.length} parks`;
 
   const sortedSnacks = [
     ...filteredSnacks.filter((s) => !s.completed),
     ...filteredSnacks.filter((s) => s.completed),
   ];
 
+  // Parks offered in the add/edit form: the trip's parks, plus the snack's
+  // own park when editing one from another trip. All parks if no trip.
+  const pickerParks = PARKS.filter((p) =>
+    tripParkIds.length
+      ? tripParkIds.includes(p.id) || p.id === editingSnack?.parkId
+      : true,
+  );
+
   // ── Render helpers ─────────────────────────────────────────
+  // Where a saved snack is sold: "12 locations" when it's on several menus,
+  // otherwise the restaurant and location saved with it (e.g. manual snacks)
+  const savedSubtitle = (snack: Snack): (string | null)[] => {
+    const count = menuByKey.get(itemKey(snack.item))?.places.length ?? 0;
+    if (count > 1) return [`${count} locations`];
+    return [snack.restaurant, snack.location];
+  };
+
   // "$7.49", or "$6.99–7.49" when places charge different prices
   const priceLabel = (option: SnackOption) => {
     if (option.minPrice == null) return null;
@@ -315,17 +354,23 @@ export default function Snacks() {
       >
         <TouchableOpacity
           activeOpacity={0.8}
-          onPress={() =>
-            item.completed ? unmarkEaten(item.$id) : onMarkEaten(item.$id)
-          }
+          onPress={() => setSheet({ from: "saved", snack: item })}
           className="rounded-xl px-4 py-3 mb-2 flex-row items-center gap-3"
           style={{ backgroundColor: theme.surface }}
         >
-          <Ionicons
-            name={item.completed ? "checkmark-circle" : "ellipse-outline"}
-            size={22}
-            color={item.completed ? theme.accent : theme.textMuted}
-          />
+          {/* The circle marks eaten; the rest of the row opens the sheet */}
+          <TouchableOpacity
+            hitSlop={10}
+            onPress={() =>
+              item.completed ? unmarkEaten(item.$id) : onMarkEaten(item.$id)
+            }
+          >
+            <Ionicons
+              name={item.completed ? "checkmark-circle" : "ellipse-outline"}
+              size={22}
+              color={item.completed ? theme.accent : theme.textMuted}
+            />
+          </TouchableOpacity>
 
           <View className="flex-1">
             <Text
@@ -344,8 +389,7 @@ export default function Snacks() {
                 item.price != null
                   ? formatPrice(item.price, item.currency)
                   : null,
-                item.restaurant,
-                item.location,
+                ...savedSubtitle(item),
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -465,22 +509,36 @@ export default function Snacks() {
                   searchResults.map((option) => (
                     <TouchableOpacity
                       key={option.key}
-                      onPress={() => onSelectItem(option)}
-                      className="px-4 py-3 border-b border-border"
+                      // Tap adds straight away; once saved, tap shows where to get it
+                      onPress={() =>
+                        savedKeys.has(option.key)
+                          ? setSheet({ from: "search", option })
+                          : onSelectItem(option)
+                      }
+                      className="px-4 py-3 border-b border-border flex-row items-center gap-3"
                     >
-                      <Text className="text-text text-sm" numberOfLines={1}>
-                        {option.name}
-                      </Text>
-                      <Text className="text-textSecondary text-xs">
-                        {[
-                          option.places.length === 1
-                            ? option.places[0].restaurant
-                            : `${option.places.length} places`,
-                          priceLabel(option),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
+                      <View className="flex-1">
+                        <Text className="text-text text-sm" numberOfLines={1}>
+                          {option.name}
+                        </Text>
+                        <Text className="text-textSecondary text-xs">
+                          {[
+                            option.places.length === 1
+                              ? option.places[0].restaurant
+                              : `${option.places.length} locations`,
+                            priceLabel(option),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                      </View>
+                      {savedKeys.has(option.key) && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={22}
+                          color={theme.accent}
+                        />
+                      )}
                     </TouchableOpacity>
                   ))
                 ) : (
@@ -514,9 +572,7 @@ export default function Snacks() {
             className="flex-row items-center gap-1 self-start bg-surface rounded-full px-3 py-1 mt-2"
           >
             <Text style={{ color: theme.accent }} className="text-xs">
-              {selectedParks.length === 1
-                ? selectedParks[0]
-                : `${selectedParks.length} parks`}
+              {selectedLabel}
             </Text>
             <Ionicons name="close" size={12} color={theme.accent} />
           </TouchableOpacity>
@@ -541,7 +597,7 @@ export default function Snacks() {
                 {filteredSnacks.filter((s) => !s.completed).length} to try ·{" "}
                 {filteredSnacks.filter((s) => s.completed).length} eaten
                 {selectedParks.length > 0
-                  ? ` · ${selectedParks.length === 1 ? selectedParks[0] : `${selectedParks.length} parks`}`
+                  ? ` · ${selectedLabel}`
                   : ""}
               </Text>
             ) : null
@@ -555,7 +611,7 @@ export default function Snacks() {
               />
               <Text className="text-textMuted text-sm mt-4 text-center">
                 {selectedParks.length > 0
-                  ? `No snacks saved for ${selectedParks.join(", ")}`
+                  ? `No snacks saved for ${selectedParks.map(parkName).join(", ")}`
                   : "Search above to start building your snack list"}
               </Text>
             </View>
@@ -617,13 +673,37 @@ export default function Snacks() {
           <Text className="text-textSecondary text-xs mb-2 uppercase tracking-wider">
             Park
           </Text>
-          <TextInput
-            className="bg-surface text-text rounded-xl px-4 py-4 mb-8"
-            placeholder="e.g. Magic Kingdom"
-            placeholderTextColor={theme.textMuted}
-            value={modalLocation}
-            onChangeText={setModalLocation}
-          />
+          {/* Trip parks (all parks if there's no trip). Tap again to clear. */}
+          <View className="flex-row flex-wrap gap-2 mb-8">
+            {pickerParks.map((park) => {
+              const selected = modalParkId === park.id;
+              return (
+                <TouchableOpacity
+                  key={park.id}
+                  onPress={() => setModalParkId(selected ? null : park.id)}
+                  className="flex-row items-center gap-2 rounded-full px-3 py-2"
+                  style={{
+                    backgroundColor: selected ? park.color : theme.surface,
+                  }}
+                >
+                  {!selected && (
+                    <View
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: park.color }}
+                    />
+                  )}
+                  <Text
+                    className="text-xs font-semibold"
+                    style={{
+                      color: selected ? theme.background : theme.text,
+                    }}
+                  >
+                    {park.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <TouchableOpacity
             onPress={onModalSubmit}
@@ -672,12 +752,12 @@ export default function Snacks() {
               )}
             </TouchableOpacity>
 
-            {tripParkNames.length > 0 && (
+            {tripParkIds.length > 0 && (
               <>
                 <Text className="text-textMuted text-xs mt-4 mb-2">
                   Your Next Trip
                 </Text>
-                {tripParkNames.map((park) => (
+                {tripParkIds.map((park) => (
                   <TouchableOpacity
                     key={park}
                     onPress={() =>
@@ -694,7 +774,7 @@ export default function Snacks() {
                         : theme.surface,
                     }}
                   >
-                    <Text className="text-text text-sm">{park}</Text>
+                    <Text className="text-text text-sm">{parkName(park)}</Text>
                     {selectedParks.includes(park) && (
                       <Ionicons
                         name="checkmark"
@@ -707,12 +787,12 @@ export default function Snacks() {
               </>
             )}
 
-            {availableParks.length > 0 && (
+            {listParkIds.length > 0 && (
               <>
                 <Text className="text-textMuted text-xs mt-4 mb-2">
                   In Your List
                 </Text>
-                {availableParks.map((park) => (
+                {listParkIds.map((park) => (
                   <TouchableOpacity
                     key={park}
                     onPress={() =>
@@ -729,7 +809,7 @@ export default function Snacks() {
                         : theme.surface,
                     }}
                   >
-                    <Text className="text-text text-sm">{park}</Text>
+                    <Text className="text-text text-sm">{parkName(park)}</Text>
                     {selectedParks.includes(park) && (
                       <Ionicons
                         name="checkmark"
@@ -744,6 +824,53 @@ export default function Snacks() {
           </View>
         </ScrollView>
       </Modal>
+      {/* ── Where to get it ── */}
+      {sheet && (
+        <SnackSheet
+          visible
+          onClose={() => setSheet(null)}
+          name={sheet.from === "saved" ? sheet.snack.item : sheet.option.name}
+          description={
+            sheet.from === "saved"
+              ? sheet.snack.description
+              : sheet.option.description
+          }
+          places={
+            sheet.from === "saved"
+              ? (menuByKey.get(itemKey(sheet.snack.item))?.places ?? [])
+              : sheet.option.places
+          }
+          tripParkIds={tripParkIds}
+          loading={menuLoading || menuLoadingMore}
+          action={
+            sheet.from === "saved"
+              ? sheet.snack.completed
+                ? {
+                    label: "Mark as not eaten",
+                    onPress: () => {
+                      unmarkEaten(sheet.snack.$id);
+                      setSheet(null);
+                    },
+                  }
+                : {
+                    label: "Mark as eaten",
+                    onPress: () => {
+                      setSheet(null);
+                      onMarkEaten(sheet.snack.$id); // shows the star rating in the list
+                    },
+                  }
+              : savedKeys.has(sheet.option.key)
+                ? { label: "✓ Saved", onPress: () => {}, disabled: true }
+                : {
+                    label: "Add to my snacks",
+                    onPress: () => {
+                      onSelectItem(sheet.option);
+                      setSheet(null);
+                    },
+                  }
+          }
+        />
+      )}
     </View>
   );
 }

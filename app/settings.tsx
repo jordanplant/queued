@@ -1,6 +1,7 @@
 import Colors from "@/constants/Colors";
 import { useAuth, UserPrefs } from "@/context/AuthContext";
 import { updatePrefs } from "@/lib/auth";
+import { MapsApp, hasMapsChoice } from "@/lib/maps";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useColorScheme } from "nativewind";
@@ -87,6 +88,9 @@ export default function Settings() {
   const [dateFormat, setDateFormat] = useState<DateFormat>(
     user?.prefs?.dateFormat ?? "DD/MM/YYYY",
   );
+  const [mapsApp, setMapsApp] = useState<MapsApp | undefined>(
+    user?.prefs?.mapsApp,
+  );
   const [error, setError] = useState("");
 
   const savePref = async (changed: Partial<UserPrefs>) => {
@@ -161,6 +165,22 @@ export default function Settings() {
               color={theme.accent}
             />
           </SettingRow>
+          {hasMapsChoice && (
+            <SettingRow label="Maps App" subtitle="Opens snack locations">
+              <SegmentControl
+                options={["Apple", "Google"]}
+                selected={
+                  mapsApp === "apple" ? "Apple" : mapsApp === "google" ? "Google" : ""
+                }
+                onSelect={(val) => {
+                  const next: MapsApp = val === "Apple" ? "apple" : "google";
+                  setMapsApp(next);
+                  savePref({ mapsApp: next });
+                }}
+                color={theme.accent}
+              />
+            </SettingRow>
+          )}
         </View>
 
         <Text className="text-textMuted text-xs uppercase tracking-widest mb-2">

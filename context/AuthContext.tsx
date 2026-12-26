@@ -6,6 +6,7 @@ export type UserPrefs = {
   clockFormat?: "12hr" | "24hr";
   tempUnit?: "C" | "F";
   dateFormat?: "DD/MM/YYYY" | "MM/DD/YYYY";
+  mapsApp?: "apple" | "google"; // iPhone only; unset until first asked
 };
 
 type User = {
