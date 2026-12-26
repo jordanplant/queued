@@ -67,7 +67,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setCurrentTrip(pickCurrentTrip(trips));
         }
       })
-      .catch(() => setUser(null))
+      .catch((e) => {
+        console.warn("Session check failed:", e);
+        setUser(null);
+      })
       .finally(() => setLoading(false));
   }, []);
 

@@ -11,6 +11,12 @@ export const register = async (
 };
 
 export const login = async (email: string, password: string) => {
+  // Clear any leftover session first; Appwrite refuses to create a second one
+  try {
+    await account.deleteSession("current");
+  } catch {
+    // No session to clear, which is fine
+  }
   return account.createEmailPasswordSession(email, password);
 };
 

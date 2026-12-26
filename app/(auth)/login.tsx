@@ -3,12 +3,14 @@ import { useAuth } from "@/context/AuthContext";
 import { getCurrentUser, login } from "@/lib/auth";
 import { router } from "expo-router";
 import { useColorScheme } from "nativewind";
-import { useState } from "react";
+import { ComponentRef, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View,
 } from "react-native";
 
@@ -17,6 +19,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { setUser } = useAuth();
   const { colorScheme } = useColorScheme();
   const theme = colorScheme === "dark" ? Colors.dark : Colors.light;
@@ -41,6 +44,8 @@ export default function Login() {
   };
 
   return (
+    // Tapping anywhere outside the fields closes the keyboard
+    <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
     <View className="flex-1 bg-background">
       <View className="flex-1 justify-center px-6 pb-8">
         <Text className="text-text text-3xl font-bold mb-2">Welcome back</Text>
@@ -58,15 +63,28 @@ export default function Login() {
           placeholderTextColor={theme.textSecondary}
           keyboardType="email-address"
           autoCapitalize="none"
+          // Tells iOS/Android this is the login's account field, for autofill
+          textContentType="username"
+          autoComplete="email"
+          // Return key says "Next" and jumps to the password
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordRef.current?.focus()}
           value={email}
           onChangeText={setEmail}
         />
 
         <TextInput
           className="bg-surface text-text rounded-xl px-4 py-4 mb-3"
+          ref={passwordRef}
           placeholder="Password"
           placeholderTextColor={theme.textSecondary}
           secureTextEntry
+          textContentType="password"
+          autoComplete="current-password"
+          // Return key says "Go" and signs in
+          returnKeyType="go"
+          onSubmitEditing={handleLogin}
           value={password}
           onChangeText={setPassword}
         />
@@ -78,11 +96,10 @@ export default function Login() {
             Forgot password?
           </Text>
         </TouchableOpacity>
-      </View>
 
-      <View className="px-6 pb-12">
+        {/* Buttons sit right under the fields so they stay above the keyboard */}
         <TouchableOpacity
-          className="bg-accent rounded-xl py-4 items-center mb-4"
+          className="bg-accent rounded-xl py-4 items-center mt-6 mb-4"
           onPress={handleLogin}
           disabled={loading}
         >
@@ -100,5 +117,6 @@ export default function Login() {
         </TouchableOpacity>
       </View>
     </View>
+    </TouchableWithoutFeedback>
   );
 }
