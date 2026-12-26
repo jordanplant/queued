@@ -352,8 +352,10 @@ export default function Snacks() {
           },
         ]}
       >
+        {/* activeOpacity 1: no fade on press, so the swipe buttons behind
+            the row don't show through (same fix as Wait Times) */}
         <TouchableOpacity
-          activeOpacity={0.8}
+          activeOpacity={1}
           onPress={() => setSheet({ from: "saved", snack: item })}
           className="rounded-xl px-4 py-3 mb-2 flex-row items-center gap-3"
           style={{ backgroundColor: theme.surface }}

@@ -46,17 +46,37 @@ export const convertWindSpeed = (mps: number, tempUnit: TempUnit) => {
   return Math.round(value);
 };
 
+// Symbols for the currencies Queued uses. Set explicitly because React Native's
+// Intl ignores currencyDisplay "narrowSymbol" and shows "US$" on non-US phones.
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: "$",
+  HKD: "HK$",
+  EUR: "€",
+  JPY: "¥",
+  CNY: "¥",
+  SGD: "S$",
+};
+
 // Formats a price in its currency, e.g. formatPrice(8.5, "EUR") -> "€8.50",
-// formatPrice(800, "JPY") -> "¥800". narrowSymbol shows a plain "$" for US
-// dollars rather than "US$". Without a currency, shows the bare number.
+// formatPrice(800, "JPY") -> "¥800", formatPrice(45, "HKD") -> "HK$45.00".
+// Without a currency, shows the bare number.
 export const formatPrice = (price: number, currency: string | null) => {
   if (!currency) return price.toFixed(2);
+  const symbol = CURRENCY_SYMBOLS[currency];
   try {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency,
-      currencyDisplay: "narrowSymbol",
+    if (!symbol) {
+      // A currency we haven't listed: let Intl choose the symbol
+      return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(price);
+    }
+    // Intl still decides the decimals (none for yen) and thousands separators
+    const decimals =
+      new Intl.NumberFormat(undefined, { style: "currency", currency }).resolvedOptions()
+        .maximumFractionDigits ?? 2;
+    const amount = new Intl.NumberFormat(undefined, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
     }).format(price);
+    return `${symbol}${amount}`;
   } catch {
     return `${currency} ${price.toFixed(2)}`; // unknown currency code
   }
