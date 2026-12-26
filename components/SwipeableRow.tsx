@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
 import { useRef } from 'react'
-import { Text, TouchableOpacity, View } from 'react-native'
+import { Text, TouchableOpacity } from 'react-native'
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
+import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated'
 
 type IconName = React.ComponentProps<typeof Ionicons>['name']
 
@@ -19,13 +20,32 @@ type Props = {
   marginBottom?: number
 }
 
+// Lays out the buttons, and keeps them invisible until the row starts to move.
+// They sit right behind the row, so otherwise their colour tints its corners
+function SwipeButtons({
+  progress,
+  marginBottom,
+  children,
+}: {
+  progress: SharedValue<number>
+  marginBottom: number
+  children: React.ReactNode
+}) {
+  const visibility = useAnimatedStyle(() => ({ opacity: progress.value > 0 ? 1 : 0 }))
+  return (
+    <Animated.View style={[{ flexDirection: 'row', gap: 8, marginBottom }, visibility]}>
+      {children}
+    </Animated.View>
+  )
+}
+
 export default function SwipeableRow({ actions, children, marginBottom }: Props) {
   const swipeableRef = useRef<SwipeableMethods>(null)
 
   const close = () => swipeableRef.current?.close()
 
-  const renderRightActions = () => (
-    <View style={{ flexDirection: 'row', gap: 8, marginBottom: marginBottom ?? 12 }}>
+  const renderRightActions = (progress: SharedValue<number>) => (
+    <SwipeButtons progress={progress} marginBottom={marginBottom ?? 12}>
       {actions.map((action, index) => (
         <TouchableOpacity
           key={index}
@@ -39,7 +59,7 @@ export default function SwipeableRow({ actions, children, marginBottom }: Props)
           }
         </TouchableOpacity>
       ))}
-    </View>
+    </SwipeButtons>
   )
 
   return (

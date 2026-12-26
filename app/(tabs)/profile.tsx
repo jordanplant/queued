@@ -325,7 +325,7 @@ export default function Profile() {
                     </View>
                   )}
                   <SwipeableRow
-                    marginBottom={12}
+                    marginBottom={8}
                     actions={[
                       {
                         label: "Edit",
@@ -350,11 +350,13 @@ export default function Profile() {
                     >
                       {({ pressed }) => (
                         <View
+                          // Same corner class as SwipeableRow's buttons, so the
+                          // two line up when swiped
+                          className="rounded-xl"
                           style={{
                             backgroundColor: pressed
                               ? theme.border
                               : theme.surface,
-                            borderRadius: 12,
                             padding: 16,
                             marginBottom: 8,
                           }}
