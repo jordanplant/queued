@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Modal,
   ScrollView,
+  type ScrollViewInstance,
   Text,
   TextInput,
   TouchableOpacity,
@@ -187,7 +188,7 @@ export default function ItineraryScreen() {
   const canvasHeight = totalHours * HOUR_HEIGHT;
   const hours = Array.from({ length: totalHours }, (_, i) => timelineStart + i);
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const formatTime = (minutes: number) => {
     const hour = Math.floor(minutes / 60);

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
 import { useRef } from 'react'
 import { Text, TouchableOpacity, View } from 'react-native'
-import { Swipeable } from 'react-native-gesture-handler'
+import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
 
 type IconName = React.ComponentProps<typeof Ionicons>['name']
 
@@ -20,7 +20,7 @@ type Props = {
 }
 
 export default function SwipeableRow({ actions, children, marginBottom }: Props) {
-  const swipeableRef = useRef<Swipeable>(null)
+  const swipeableRef = useRef<SwipeableMethods>(null)
 
   const close = () => swipeableRef.current?.close()
 

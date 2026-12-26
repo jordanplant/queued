@@ -600,7 +600,7 @@ export default function Snacks() {
                   ? ` · ${selectedLabel}`
                   : ""}
               </Text>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <View className="items-center justify-center pt-16">

@@ -62,7 +62,7 @@ const writeCache = (file: File, text: string) => {
   if (!canCache) return
   try {
     file.parentDirectory.create({ intermediates: true, idempotent: true })
-    file.write(text)
+    file.writeSync(text)
   } catch (e) {
     console.warn('Could not cache menu file', e) // not fatal: we still have the data
   }

@@ -14,7 +14,14 @@ function TabBarIcon(props: {
   name: React.ComponentProps<typeof Ionicons>["name"];
   color: ColorValue;
 }) {
-  return <Ionicons size={24} style={{ marginBottom: -3 }} {...props} />;
+  return (
+    <Ionicons
+      size={24}
+      style={{ marginBottom: -3 }}
+      {...props}
+      color={props.color as React.ComponentProps<typeof Ionicons>["color"]}
+    />
+  );
 }
 
 export default function TabLayout() {
