@@ -444,7 +444,10 @@ export default function Snacks() {
         <View className="flex-row items-center bg-surface rounded-xl px-4 py-3 gap-2 mb-2">
           <Ionicons name="search" size={16} color={theme.textMuted} />
           <TextInput
-            className="flex-1 text-text text-sm"
+            // Font size set directly rather than with "text-sm": that class also
+            // sets a line height, which makes iOS clip the bottom of letters like "p"
+            className="flex-1 text-text"
+            style={{ fontSize: 14 }}
             placeholder={
               currentTrip ? "Search snacks..." : "Start a trip to search snacks"
             }
