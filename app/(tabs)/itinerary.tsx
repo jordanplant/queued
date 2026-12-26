@@ -1,5 +1,5 @@
 import Colors from "@/constants/Colors";
-import { PARKS } from "@/constants/parks";
+import { PARKS, RESORTS } from "@/constants/parks";
 import { useAuth } from "@/context/AuthContext";
 import { useItinerary } from "@/hooks/useItinerary";
 import { formatClockTime } from "@/lib/utils";
@@ -15,6 +15,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import DateTimePickerModal from "react-native-modal-datetime-picker";
@@ -156,7 +157,11 @@ export default function ItineraryScreen() {
     removeItem,
   } = useItinerary();
 
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  // The day you tapped, and which trip it belongs to
+  const [pickedDay, setPickedDay] = useState<{
+    tripId: string;
+    date: string;
+  } | null>(null);
   const [fabExpanded, setFabExpanded] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [modalType, setModalType] = useState<"block" | "event">("event");
@@ -189,6 +194,8 @@ export default function ItineraryScreen() {
   const hours = Array.from({ length: totalHours }, (_, i) => timelineStart + i);
 
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const daysRef = useRef<ScrollViewInstance>(null);
+  const { width: screenWidth } = useWindowDimensions();
 
   const formatTime = (minutes: number) => {
     const hour = Math.floor(minutes / 60);
@@ -210,22 +217,48 @@ export default function ItineraryScreen() {
   const getTripDates = () => {
     if (!activeTrip) return [];
     const dates: string[] = [];
-    const current = new Date(activeTrip.startDate.split("T")[0] + "T00:00:00");
-    const end = new Date(activeTrip.endDate.split("T")[0] + "T00:00:00");
+    // The "Z" keeps this in UTC throughout, to match toISOString. Mixing in
+    // phone time made every day one early during British Summer Time
+    const current = new Date(activeTrip.startDate.split("T")[0] + "T00:00:00Z");
+    const end = new Date(activeTrip.endDate.split("T")[0] + "T00:00:00Z");
     while (current <= end) {
       dates.push(current.toISOString().split("T")[0]);
-      current.setDate(current.getDate() + 1);
+      current.setUTCDate(current.getUTCDate() + 1);
     }
     return dates;
   };
 
   const tripDates = getTripDates();
 
-  useEffect(() => {
-    if (tripDates.length > 0 && !selectedDate) {
-      setSelectedDate(tripDates[0]);
-    }
-  }, [activeTrip]);
+  // Today's date at the park, not on the phone (toLocaleDateString with
+  // "en-CA" gives YYYY-MM-DD, the same format as tripDates)
+  const getParkToday = () => {
+    const park = PARKS.find((p) => activeTrip?.parks.includes(p.id));
+    return new Date().toLocaleDateString("en-CA", {
+      timeZone: park ? RESORTS[park.resort]?.timezone : undefined,
+    });
+  };
+
+  // Today if you're on the trip, otherwise day one
+  const parkToday = getParkToday();
+  const defaultDate = tripDates.includes(parkToday)
+    ? parkToday
+    : (tripDates[0] ?? null);
+
+  // Worked out on every render, so a day from another trip (or one no longer
+  // in this trip's dates) can never be the selected day
+  const selectedDate =
+    pickedDay &&
+    pickedDay.tripId === activeTrip?.$id &&
+    tripDates.includes(pickedDay.date)
+      ? pickedDay.date
+      : defaultDate;
+
+  // Days that are over can be looked at but not changed. YYYY-MM-DD strings
+  // sort in date order, so "<" means "before"
+  const pastDates = tripDates.filter((d) => d < parkToday);
+  const upcomingDates = tripDates.filter((d) => d >= parkToday);
+  const isPastDay = selectedDate !== null && selectedDate < parkToday;
 
   const formatDayLabel = (dateStr: string) => {
     const date = new Date(dateStr + "T00:00:00");
@@ -461,6 +494,35 @@ export default function ItineraryScreen() {
       conflict.block.name)
     : "";
 
+  const renderDay = (date: string) => {
+    const { day, num } = formatDayLabel(date);
+    const isSelected = date === selectedDate;
+    return (
+      <TouchableOpacity
+        key={date}
+        onPress={() => setPickedDay({ tripId: activeTrip.$id, date })}
+        className="items-center justify-center rounded-xl px-4 py-2 mr-2"
+        style={{
+          backgroundColor: isSelected ? theme.accent : theme.elevated,
+          opacity: date < parkToday ? 0.5 : 1,
+        }}
+      >
+        <Text
+          className="text-xs font-medium"
+          style={{ color: isSelected ? theme.background : theme.textMuted }}
+        >
+          {day}
+        </Text>
+        <Text
+          className="text-base font-bold"
+          style={{ color: isSelected ? theme.background : theme.text }}
+        >
+          {num}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
   return (
     <View className="flex-1" style={{ backgroundColor: theme.background }}>
       {/* Header */}
@@ -488,41 +550,44 @@ export default function ItineraryScreen() {
 
       {/* Day selector */}
       <ScrollView
+        ref={daysRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         className="px-4 py-3"
         style={{ backgroundColor: theme.surface, maxHeight: 72 }}
       >
-        {tripDates.map((date) => {
-          const { day, num } = formatDayLabel(date);
-          const isSelected = date === selectedDate;
-          return (
-            <TouchableOpacity
-              key={date}
-              onPress={() => setSelectedDate(date)}
-              className="items-center justify-center rounded-xl px-4 py-2 mr-2"
-              style={{
-                backgroundColor: isSelected ? theme.accent : theme.elevated,
-              }}
-            >
-              <Text
-                className="text-xs font-medium"
-                style={{
-                  color: isSelected ? theme.background : theme.textMuted,
-                }}
-              >
-                {day}
-              </Text>
-              <Text
-                className="text-base font-bold"
-                style={{ color: isSelected ? theme.background : theme.text }}
-              >
-                {num}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+        {pastDates.length > 0 && (
+          // pr-2 plus the last day's mr-2 fills the strip's left padding, so no
+          // sliver of a past day shows beside today
+          <View className="flex-row pr-2">{pastDates.map(renderDay)}</View>
+        )}
+        {upcomingDates.length > 0 && (
+          <View
+            className="flex-row"
+            // At least as wide as the screen, so past days can always scroll out
+            // of view, even on the last day
+            style={{ minWidth: screenWidth }}
+            // Start at today, with past days hidden off to the left
+            onLayout={(e) =>
+              daysRef.current?.scrollTo({
+                x: e.nativeEvent.layout.x,
+                animated: false,
+              })
+            }
+          >
+            {upcomingDates.map(renderDay)}
+          </View>
+        )}
       </ScrollView>
+
+      {isPastDay && (
+        <Text
+          className="text-xs text-center pb-2"
+          style={{ backgroundColor: theme.surface, color: theme.textSecondary }}
+        >
+          This day has passed, so it's view only
+        </Text>
+      )}
 
       {/* Timeline */}
       <ScrollView ref={scrollRef} className="flex-1">
@@ -538,7 +603,13 @@ export default function ItineraryScreen() {
         </TouchableOpacity>
 
         {/* Canvas */}
-        <View style={{ height: canvasHeight, position: "relative" }}>
+        <View
+          style={{
+            height: canvasHeight,
+            position: "relative",
+            opacity: isPastDay ? 0.5 : 1,
+          }}
+        >
           {/* Hour lines and labels */}
           {hours.map((hour, i) => (
             <View
@@ -593,6 +664,7 @@ export default function ItineraryScreen() {
             return (
               <TouchableOpacity
                 key={block.$id}
+                disabled={isPastDay}
                 onPress={() => openEditModal(block)}
                 onLongPress={() => removeItem(block.$id)}
                 style={{
@@ -632,6 +704,7 @@ export default function ItineraryScreen() {
             return (
               <TouchableOpacity
                 key={event.$id}
+                disabled={isPastDay}
                 onPress={() => openEditModal(event)}
                 onLongPress={() => removeItem(event.$id)}
                 style={{
@@ -716,69 +789,71 @@ export default function ItineraryScreen() {
         <View className="h-24" />
       </ScrollView>
 
-      {/* FAB */}
-      <View
-        style={{
-          position: "absolute",
-          bottom: 32,
-          right: 24,
-          alignItems: "flex-end",
-        }}
-      >
-        {fabExpanded && (
-          <View style={{ marginBottom: 12, alignItems: "flex-end", gap: 8 }}>
-            <TouchableOpacity
-              onPress={() => openModal("block")}
-              className="flex-row items-center rounded-full px-4 py-2"
-              style={{
-                backgroundColor: theme.surface,
-                borderWidth: 1,
-                borderColor: theme.border,
-              }}
-            >
-              <Ionicons
-                name="calendar-outline"
-                size={16}
-                color={theme.accent}
-              />
-              <Text
-                className="ml-2 text-sm font-medium"
-                style={{ color: theme.text }}
-              >
-                Add Block
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => openModal("event")}
-              className="flex-row items-center rounded-full px-4 py-2"
-              style={{
-                backgroundColor: theme.surface,
-                borderWidth: 1,
-                borderColor: theme.border,
-              }}
-            >
-              <Ionicons name="time-outline" size={16} color={theme.accent} />
-              <Text
-                className="ml-2 text-sm font-medium"
-                style={{ color: theme.text }}
-              >
-                Add Event
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        <TouchableOpacity
-          onPress={() => setFabExpanded((e) => !e)}
-          className="w-14 h-14 rounded-full items-center justify-center"
-          style={{ backgroundColor: theme.accent }}
+      {/* FAB (nothing can be added to a day that's over) */}
+      {!isPastDay && (
+        <View
+          style={{
+            position: "absolute",
+            bottom: 32,
+            right: 24,
+            alignItems: "flex-end",
+          }}
         >
-          <Ionicons
-            name={fabExpanded ? "close" : "add"}
-            size={28}
-            color={theme.background}
-          />
-        </TouchableOpacity>
-      </View>
+          {fabExpanded && (
+            <View style={{ marginBottom: 12, alignItems: "flex-end", gap: 8 }}>
+              <TouchableOpacity
+                onPress={() => openModal("block")}
+                className="flex-row items-center rounded-full px-4 py-2"
+                style={{
+                  backgroundColor: theme.surface,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={16}
+                  color={theme.accent}
+                />
+                <Text
+                  className="ml-2 text-sm font-medium"
+                  style={{ color: theme.text }}
+                >
+                  Add Block
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => openModal("event")}
+                className="flex-row items-center rounded-full px-4 py-2"
+                style={{
+                  backgroundColor: theme.surface,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Ionicons name="time-outline" size={16} color={theme.accent} />
+                <Text
+                  className="ml-2 text-sm font-medium"
+                  style={{ color: theme.text }}
+                >
+                  Add Event
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          <TouchableOpacity
+            onPress={() => setFabExpanded((e) => !e)}
+            className="w-14 h-14 rounded-full items-center justify-center"
+            style={{ backgroundColor: theme.accent }}
+          >
+            <Ionicons
+              name={fabExpanded ? "close" : "add"}
+              size={28}
+              color={theme.background}
+            />
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Add/Edit modal */}
       <Modal visible={modalVisible} transparent animationType="slide">
