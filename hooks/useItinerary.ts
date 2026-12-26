@@ -6,7 +6,6 @@ import {
   getItineraryItems,
   updateItineraryItem,
 } from '@/services/itinerary'
-import { Trip, getTrips } from '@/services/trips'
 import { useEffect, useRef, useState } from 'react'
 
 export type GroupedItinerary = {
@@ -14,24 +13,14 @@ export type GroupedItinerary = {
 }
 
 export const useItinerary = () => {
-  const { user } = useAuth()
-  const [activeTrip, setActiveTrip] = useState<Trip | null>(null)
+  // The same trip Today, Wait Times and Snacks use, so the switcher moves all four
+  const { currentTrip } = useAuth()
+  const tripId = currentTrip?.$id ?? null
   const [items, setItems] = useState<ItineraryItem[]>([])
   const itemsRef = useRef<ItineraryItem[]>([])
   const [grouped, setGrouped] = useState<GroupedItinerary>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-
-  const findActiveTrip = (trips: Trip[]): Trip | null => {
-    const active = trips.find(t => t.status === 'active')
-    if (active) return active
-
-    const upcoming = trips
-      .filter(t => t.status === 'upcoming')
-      .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
-
-    return upcoming[0] ?? null
-  }
 
   const groupByDate = (items: ItineraryItem[]): GroupedItinerary => {
     return items.reduce((acc, item) => {
@@ -41,28 +30,39 @@ export const useItinerary = () => {
     }, {} as GroupedItinerary)
   }
 
+  // Load the trip's items, and again whenever a different trip is chosen
   useEffect(() => {
-    if (!user) return
-    const load = async () => {
-      try {
-        const trips = await getTrips(user.$id)
-        const trip = findActiveTrip(trips)
-        setActiveTrip(trip)
+    // Clear the last trip's items first, so they never show under the new trip
+    itemsRef.current = []
+    setItems([])
+    setGrouped({})
+    setError(null)
 
-        if (trip) {
-          const data = await getItineraryItems(trip.$id)
-          itemsRef.current = data
-          setItems(data)
-          setGrouped(groupByDate(data))
-        }
-      } catch (e) {
-        setError('Failed to load itinerary')
-      } finally {
-        setLoading(false)
-      }
+    if (!tripId) {
+      setLoading(false)
+      return
     }
-    load()
-  }, [user])
+
+    // Ignore the response if the trip changes again before it arrives
+    let cancelled = false
+    setLoading(true)
+    getItineraryItems(tripId)
+      .then((data) => {
+        if (cancelled) return
+        itemsRef.current = data
+        setItems(data)
+        setGrouped(groupByDate(data))
+      })
+      .catch(() => {
+        if (!cancelled) setError('Failed to load itinerary')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tripId])
 
   const addItem = async (item: Omit<ItineraryItem, '$id' | '$createdAt'>) => {
     const created = await createItineraryItem(item)
@@ -129,7 +129,7 @@ export const useItinerary = () => {
   }
 
   return {
-    activeTrip,
+    activeTrip: currentTrip,
     grouped,
     loading,
     error,

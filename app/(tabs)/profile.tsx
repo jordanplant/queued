@@ -51,7 +51,7 @@ type Stats = {
 };
 
 export default function Profile() {
-  const { user, setUser } = useAuth();
+  const { user, setUser, refreshTrips } = useAuth();
   const { colorScheme } = useColorScheme();
   const theme = colorScheme === "dark" ? Colors.dark : Colors.light;
 
@@ -123,6 +123,8 @@ export default function Profile() {
             try {
               await deleteTrip(tripId);
               setTrips((prev) => prev.filter((t) => t.$id !== tripId));
+              // If that was the current trip, this falls back to the default
+              await refreshTrips();
             } catch (e) {
               console.error(e);
             }

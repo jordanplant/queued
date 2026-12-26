@@ -18,7 +18,7 @@ import {
 } from "react-native";
 
 export default function TripDetail() {
-  const { user } = useAuth();
+  const { user, refreshTrips } = useAuth();
   const { id, edit, from } = useLocalSearchParams<{
     id: string;
     edit?: string;
@@ -73,6 +73,11 @@ export default function TripDetail() {
         parks: editParks,
       });
       setTrip(updated as unknown as Trip);
+      // Pass the new name, dates and parks on to the tabs. Own catch because
+      // the edit is already saved
+      await refreshTrips().catch((e) =>
+        console.warn("Trip saved, but could not refresh trips:", e),
+      );
       setEditVisible(false);
     } catch (e) {
       console.error(e);

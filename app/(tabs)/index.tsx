@@ -6,7 +6,7 @@ import Colors from "@/constants/Colors";
 import { PARKS, RESORTS } from "@/constants/parks";
 import { useAuth } from "@/context/AuthContext";
 import { formatShortDate, toDateOnly } from "@/lib/utils";
-import { Trip, getTrips } from "@/services/trips";
+import { Trip } from "@/services/trips";
 import {
   DayForecast,
   WeatherData,
@@ -26,26 +26,15 @@ import {
 } from "react-native";
 
 export default function Today() {
-  const { user, currentTrip, setCurrentTrip } = useAuth();
+  const { user, trips, currentTrip, setCurrentTrip } = useAuth();
   const { colorScheme } = useColorScheme();
   const theme = colorScheme === "dark" ? Colors.dark : Colors.light;
 
-  const [allTrips, setAllTrips] = useState<Trip[]>([]);
-  const [loading, setLoading] = useState(true);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [dayForecast, setDayForecast] = useState<DayForecast[]>([]);
   const [weatherLoading, setWeatherLoading] = useState(false);
-
-  // Load all trips once for the switcher list
-  useEffect(() => {
-    if (!user) return;
-    getTrips(user.$id)
-      .then(setAllTrips)
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [user]);
 
   // React to whichever trip is currently selected
   useEffect(() => {
@@ -124,14 +113,6 @@ export default function Today() {
     setCurrentTrip(trip);
   };
 
-  if (loading) {
-    return (
-      <View className="flex-1 bg-background items-center justify-center">
-        <ActivityIndicator color={theme.accent} />
-      </View>
-    );
-  }
-
   // ── no trip ──
   if (!currentTrip) {
     return (
@@ -177,7 +158,7 @@ export default function Today() {
           className="mt-2 rounded-xl overflow-hidden border border-border"
           style={{ backgroundColor: theme.elevated }}
         >
-          {allTrips.map((trip, index) => {
+          {trips.map((trip, index) => {
             const isSelected = trip.$id === currentTrip.$id;
             return (
               <TouchableOpacity

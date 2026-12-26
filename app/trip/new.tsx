@@ -24,7 +24,7 @@ const addNights = (date: Date, nights: number) => {
 };
 
 export default function NewTrip() {
-  const { user } = useAuth();
+  const { user, refreshTrips } = useAuth();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const [name, setName] = useState("");
   const [startDate, setStartDate] = useState<Date | null>(null);
@@ -76,6 +76,13 @@ export default function NewTrip() {
         status: "upcoming",
         userId: user.$id,
       });
+      // Reload the shared trip list and go back to the default trip, which is
+      // the new one only if it's the soonest. This has its own catch because
+      // the trip is already saved: showing an error here would invite a second
+      // tap and a duplicate trip
+      await refreshTrips({ reset: true }).catch((e) =>
+        console.warn("Trip saved, but could not refresh trips:", e),
+      );
       goBack();
     } catch (e: any) {
       setError(e.message);
