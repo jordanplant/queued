@@ -45,3 +45,19 @@ export const convertWindSpeed = (mps: number, tempUnit: TempUnit) => {
   const value = tempUnit === "F" ? mps * 2.23694 : mps;
   return Math.round(value);
 };
+
+// Formats a price in its currency, e.g. formatPrice(8.5, "EUR") -> "€8.50",
+// formatPrice(800, "JPY") -> "¥800". narrowSymbol shows a plain "$" for US
+// dollars rather than "US$". Without a currency, shows the bare number.
+export const formatPrice = (price: number, currency: string | null) => {
+  if (!currency) return price.toFixed(2);
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+    }).format(price);
+  } catch {
+    return `${currency} ${price.toFixed(2)}`; // unknown currency code
+  }
+};

@@ -140,3 +140,113 @@ export const getPlaceItems = async (resortKey: string, place: MenuPlace): Promis
     throw e
   }
 }
+
+// --- Grouping ---
+// A saved snack is "the item, wherever it's sold", so search shows one entry
+// per snack with every place that sells it, rather than one row per restaurant.
+
+// One place selling a snack
+export type SnackPlace = {
+  menuItemId: string
+  restaurant: string
+  location: string | null
+  parkId: string | null
+  resortId: string
+  price: number | null
+  currency: string | null
+  allergyFriendly: string[] // e.g. ["sesame", "peanut/tree nut"]
+}
+
+// One snack, grouped across every place that sells it
+export type SnackOption = {
+  key: string // itemKey(), e.g. "mickey pretzel"
+  name: string // display name, e.g. "Mickey Pretzel"
+  description: string | null
+  places: SnackPlace[]
+  parkIds: string[] // parks where it's sold (empty if only at hotels etc.)
+  resortIds: string[]
+  minPrice: number | null
+  maxPrice: number | null // same as minPrice when every place charges the same
+  currency: string | null
+}
+
+// Disney lists allergy versions as separate items, e.g.
+// "Churro Loops - Sesame Allergy-Friendly". Splits off that ending.
+const ALLERGY_SUFFIX = /\s*[-–]\s*([^-–]+?)\s+allergy[- ]friendly\s*$/i
+
+const splitAllergyFriendly = (name: string): { base: string; tag: string | null } => {
+  const match = name.match(ALLERGY_SUFFIX)
+  if (!match) return { base: name.trim(), tag: null }
+  return { base: name.slice(0, match.index).trim(), tag: match[1].trim().toLowerCase() }
+}
+
+// Normalised name used to decide when two items are the same snack:
+// "Mickey-shaped Pretzel" and "Mickey Pretzel" both become "mickey pretzel".
+export const itemKey = (name: string): string =>
+  splitAllergyFriendly(name)
+    .base.normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '') // accents: café -> cafe
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ') // "(4 Strips)", "(5 Count)"
+    .replace(/[™®©]/g, '')
+    .replace(/-?\bshaped\b/g, ' ') // "Mickey-shaped" -> "Mickey"
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+export const groupItems = (items: MenuItem[]): SnackOption[] => {
+  const groups = new Map<
+    string,
+    { names: Map<string, number>; description: string | null; places: Map<string, SnackPlace> }
+  >()
+
+  for (const it of items) {
+    const key = itemKey(it.item)
+    if (!key) continue
+    const { base, tag } = splitAllergyFriendly(it.item)
+
+    let group = groups.get(key)
+    if (!group) {
+      group = { names: new Map(), description: null, places: new Map() }
+      groups.set(key, group)
+    }
+    group.names.set(base, (group.names.get(base) ?? 0) + 1)
+    if (!group.description && it.description) group.description = it.description
+
+    // Allergy versions at the same restaurant count as one place with extra tags
+    const placeKey = `${it.restaurant}|${it.location ?? ''}`
+    let place = group.places.get(placeKey)
+    if (!place) {
+      place = {
+        menuItemId: it.id,
+        restaurant: it.restaurant,
+        location: it.location,
+        parkId: it.parkId,
+        resortId: it.resortId,
+        price: it.price,
+        currency: it.currency,
+        allergyFriendly: [],
+      }
+      group.places.set(placeKey, place)
+    }
+    if (place.price == null && it.price != null) place.price = it.price
+    if (tag && !place.allergyFriendly.includes(tag)) place.allergyFriendly.push(tag)
+  }
+
+  return [...groups.entries()].map(([key, group]) => {
+    const places = [...group.places.values()]
+    const prices = places.map((p) => p.price).filter((p): p is number => p != null)
+    // Display the most common wording, e.g. "Mickey Pretzel" over "Mickey-shaped Pretzel"
+    const name = [...group.names.entries()].sort((a, b) => b[1] - a[1])[0][0]
+    return {
+      key,
+      name,
+      description: group.description,
+      places,
+      parkIds: [...new Set(places.map((p) => p.parkId).filter((p): p is string => !!p))],
+      resortIds: [...new Set(places.map((p) => p.resortId))],
+      minPrice: prices.length ? Math.min(...prices) : null,
+      maxPrice: prices.length ? Math.max(...prices) : null,
+      currency: places.find((p) => p.currency)?.currency ?? null,
+    }
+  })
+}

@@ -1,7 +1,10 @@
 import SwipeableRow from "@/components/SwipeableRow";
 import Colors from "@/constants/Colors";
 import { useAuth } from "@/context/AuthContext";
+import { useMenus } from "@/hooks/useMenus";
 import { useSnacks } from "@/hooks/useSnacks";
+import { formatPrice } from "@/lib/utils";
+import { SnackOption, itemKey } from "@/services/menus";
 import { Snack } from "@/services/snacks";
 
 import { Ionicons } from "@expo/vector-icons";
@@ -18,16 +21,8 @@ import {
   View,
 } from "react-native";
 
-type MenuItem = {
-  itemTitle: string;
-  itemPrice: number;
-  restaurantName: string;
-  restaurantLocation: string;
-  subLocation: string;
-  itemDescription: string;
-};
-
-const MENU_URL = "https://jordanplant.github.io/Data/menu.json";
+// Most results to show at once; more than this isn't useful on a phone
+const MAX_RESULTS = 50;
 
 export default function Snacks() {
   const { user, currentTrip } = useAuth();
@@ -44,10 +39,19 @@ export default function Snacks() {
     updateSnackDetails,
   } = useSnacks();
 
+  // Menu data for the current trip's resorts (trip parks load first)
+  const tripParkIds = currentTrip?.parks ?? [];
+  const {
+    snacks: menuSnacks,
+    loading: menuLoading,
+    loadingMore: menuLoadingMore,
+    unavailableResorts,
+    error: menuError,
+  } = useMenus(tripParkIds);
+
   // Search
   const [searchTerm, setSearchTerm] = useState("");
-  const [menuData, setMenuData] = useState<MenuItem[]>([]);
-  const [searchResults, setSearchResults] = useState<MenuItem[]>([]);
+  const [searchResults, setSearchResults] = useState<SnackOption[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -69,14 +73,6 @@ export default function Snacks() {
   // Rating
   const [ratingSnackId, setRatingSnackId] = useState<string | null>(null);
   const [pendingRating, setPendingRating] = useState(0);
-
-  // Load menu data once
-  useEffect(() => {
-    fetch(MENU_URL)
-      .then((r) => r.json())
-      .then(setMenuData)
-      .catch(console.error);
-  }, []);
 
   // Load trip parks for filter suggestions
   useEffect(() => {
@@ -103,14 +99,26 @@ export default function Snacks() {
     }
     setSearchLoading(true);
     searchTimeout.current = setTimeout(() => {
-      const filtered = menuData.filter((item) =>
-        item.itemTitle.toLowerCase().includes(searchTerm.toLowerCase()),
-      );
-      setSearchResults(filtered);
+      // Normalise the search the same way as item names, then match each word
+      // separately: "mickey pretzel" finds "Mickey-shaped Pretzel"
+      const words = itemKey(searchTerm).split(" ").filter(Boolean);
+      const inTrip = (s: SnackOption) =>
+        s.parkIds.some((id) => tripParkIds.includes(id));
+      const matches = menuSnacks
+        .filter((s) => words.every((w) => s.key.includes(w)))
+        // Sold in the trip's parks first, then most widely sold
+        .sort(
+          (a, b) =>
+            Number(inTrip(b)) - Number(inTrip(a)) ||
+            b.places.length - a.places.length ||
+            a.name.localeCompare(b.name),
+        )
+        .slice(0, MAX_RESULTS);
+      setSearchResults(matches);
       setDropdownOpen(true);
       setSearchLoading(false);
     }, 200);
-  }, [searchTerm, menuData]);
+  }, [searchTerm, menuSnacks]);
 
   // ── Modal helpers ──────────────────────────────────────────
   const openAddModal = (prefillTitle = "") => {
@@ -162,18 +170,24 @@ export default function Snacks() {
   };
 
   // ── Search actions ─────────────────────────────────────────
-  const onSelectItem = (item: MenuItem) => {
+  const onSelectItem = (option: SnackOption) => {
+    // A saved snack is the item wherever it's sold, so restaurant details are
+    // only saved when there's just one place selling it
+    const only = option.places.length === 1 ? option.places[0] : null;
     addSnack({
-      // The current menu data has no ids or currency
-      menuItemId: null,
-      item: item.itemTitle,
-      restaurant: item.restaurantName,
-      location: item.restaurantLocation,
-      parkId: null,
-      resortId: null,
-      description: item.itemDescription,
-      price: item.itemPrice,
-      currency: null,
+      menuItemId: only?.menuItemId ?? null,
+      item: option.name,
+      restaurant: only?.restaurant ?? null,
+      location: only?.location ?? null,
+      // Prefer a park from this trip, otherwise any park that sells it
+      parkId:
+        option.parkIds.find((id) => tripParkIds.includes(id)) ??
+        option.parkIds[0] ??
+        null,
+      resortId: option.resortIds[0] ?? null,
+      description: option.description,
+      price: option.minPrice,
+      currency: option.currency,
     });
     setSearchTerm("");
     setDropdownOpen(false);
@@ -220,6 +234,14 @@ export default function Snacks() {
   ];
 
   // ── Render helpers ─────────────────────────────────────────
+  // "$7.49", or "$6.99–7.49" when places charge different prices
+  const priceLabel = (option: SnackOption) => {
+    if (option.minPrice == null) return null;
+    const min = formatPrice(option.minPrice, option.currency);
+    if (option.maxPrice == null || option.maxPrice === option.minPrice) return min;
+    return `${min}–${formatPrice(option.maxPrice, option.currency)}`;
+  };
+
   const StarRating = () => (
     <View
       className="rounded-xl px-4 py-3 mb-2 flex-row items-center justify-between"
@@ -319,7 +341,9 @@ export default function Snacks() {
               numberOfLines={1}
             >
               {[
-                item.price ? `$${item.price.toFixed(2)}` : null,
+                item.price != null
+                  ? formatPrice(item.price, item.currency)
+                  : null,
                 item.restaurant,
                 item.location,
               ]
@@ -375,8 +399,11 @@ export default function Snacks() {
           <Ionicons name="search" size={16} color={theme.textMuted} />
           <TextInput
             className="flex-1 text-text text-sm"
-            placeholder="Search snacks..."
+            placeholder={
+              currentTrip ? "Search snacks..." : "Start a trip to search snacks"
+            }
             placeholderTextColor={theme.textMuted}
+            editable={!!currentTrip}
             value={searchTerm}
             onChangeText={setSearchTerm}
           />
@@ -413,24 +440,46 @@ export default function Snacks() {
             className="rounded-xl overflow-hidden mb-2"
             style={{ backgroundColor: theme.elevated, maxHeight: 280 }}
           >
-            {searchLoading ? (
+            {searchLoading || (menuLoading && searchResults.length === 0) ? (
               <View className="p-4 items-center">
                 <ActivityIndicator size="small" color={theme.accent} />
               </View>
             ) : (
               <ScrollView keyboardShouldPersistTaps="handled">
+                {menuError && (
+                  <Text className="text-textMuted text-xs px-4 pt-3">
+                    {menuError}
+                  </Text>
+                )}
+                {menuLoadingMore && (
+                  <Text className="text-textMuted text-xs px-4 pt-3">
+                    Still loading hotels and other places…
+                  </Text>
+                )}
+                {unavailableResorts.length > 0 && (
+                  <Text className="text-textMuted text-xs px-4 pt-3">
+                    Menus aren't available for some parks on this trip yet.
+                  </Text>
+                )}
                 {searchResults.length > 0 ? (
-                  searchResults.map((item, index) => (
+                  searchResults.map((option) => (
                     <TouchableOpacity
-                      key={index}
-                      onPress={() => onSelectItem(item)}
+                      key={option.key}
+                      onPress={() => onSelectItem(option)}
                       className="px-4 py-3 border-b border-border"
                     >
                       <Text className="text-text text-sm" numberOfLines={1}>
-                        {item.itemTitle}
+                        {option.name}
                       </Text>
                       <Text className="text-textSecondary text-xs">
-                        {item.restaurantName} · {item.restaurantLocation}
+                        {[
+                          option.places.length === 1
+                            ? option.places[0].restaurant
+                            : `${option.places.length} places`,
+                          priceLabel(option),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </Text>
                     </TouchableOpacity>
                   ))
